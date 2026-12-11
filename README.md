@@ -1,0 +1,47 @@
+# Knihovna
+
+A REST API for managing books and authors (many-to-many), built with Go, Echo v5 and PostgreSQL.
+
+## Run
+
+```sh
+docker compose up --build          # db, schema migration, API on :8080
+docker compose run --rm migrate cli seed  # optional sample data
+```
+
+Without Docker:
+
+```sh
+export DATABASE_URL=postgres://user:pass@localhost:5432/knihovna
+go run ./cmd/cli migrate
+go run ./cmd/api
+```
+
+| Variable       | Default | Description                       |
+| -------------- | ------- | --------------------------------- |
+| `DATABASE_URL` |         | PostgreSQL connection (required)  |
+| `HTTP_ADDR`    | `:8080` | HTTP listen address               |
+| `PRODUCTION`   | `false` | JSON logs instead of colored text |
+
+## API
+
+| Method | Path           | Body                                       |
+| ------ | -------------- | ------------------------------------------ |
+| GET    | `/books`       |                                            |
+| POST   | `/books`       | `{"title": "", "year": 0, "authorIds": []}` |
+| GET    | `/books/:id`   |                                            |
+| PUT    | `/books/:id`   | same as POST                               |
+| DELETE | `/books/:id`   |                                            |
+| GET    | `/authors`     |                                            |
+| POST   | `/authors`     | `{"name": ""}`                             |
+| GET    | `/authors/:id` |                                            |
+| PUT    | `/authors/:id` | same as POST                               |
+| DELETE | `/authors/:id` |                                            |
+
+```sh
+curl -X POST localhost:8080/authors -H 'Content-Type: application/json' -d '{"name": "Karel Čapek"}'
+curl -X POST localhost:8080/books -H 'Content-Type: application/json' \
+  -d '{"title": "R.U.R.", "year": 1920, "authorIds": [1]}'
+```
+
+Invalid input returns `400`, missing resources `404`.

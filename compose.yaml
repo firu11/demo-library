@@ -1,0 +1,34 @@
+services:
+  db:
+    image: postgres:18-alpine
+    environment:
+      POSTGRES_USER: knihovna
+      POSTGRES_PASSWORD: knihovna
+      POSTGRES_DB: knihovna
+    volumes:
+      - db:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "knihovna"]
+      interval: 2s
+      retries: 15
+
+  migrate:
+    build: .
+    command: ["cli", "migrate"]
+    environment: &env
+      DATABASE_URL: postgres://knihovna:knihovna@db:5432/knihovna?sslmode=disable
+    depends_on:
+      db:
+        condition: service_healthy
+
+  api:
+    build: .
+    environment: *env
+    ports:
+      - "8080:8080"
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+
+volumes:
+  db:
