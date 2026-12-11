@@ -9,7 +9,7 @@ import (
 )
 
 func (h handler) listBooks(c *echo.Context) error {
-	books, err := h.lib.Books(c.Request().Context())
+	books, err := h.lib.Books(c.Request().Context(), c.QueryParam("q"))
 	if err != nil {
 		return err
 	}

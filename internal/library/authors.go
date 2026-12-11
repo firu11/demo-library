@@ -25,9 +25,15 @@ func (in AuthorInput) validate() error {
 	return nil
 }
 
-// Authors returns all authors ordered by name.
-func (l *Library) Authors(ctx context.Context) ([]Author, error) {
-	rows, _ := l.db.Query(ctx, `SELECT id, name FROM authors ORDER BY name, id`)
+// Authors returns authors whose name contains query (case-insensitive) ordered by name.
+// An empty query matches all authors.
+func (l *Library) Authors(ctx context.Context, query string) ([]Author, error) {
+	rows, _ := l.db.Query(ctx, `
+		SELECT id, name FROM authors
+		WHERE position(lower($1) IN lower(name)) > 0
+		ORDER BY name, id`,
+		query,
+	)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Author])
 }
 

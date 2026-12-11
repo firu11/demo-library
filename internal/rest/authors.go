@@ -9,7 +9,7 @@ import (
 )
 
 func (h handler) listAuthors(c *echo.Context) error {
-	authors, err := h.lib.Authors(c.Request().Context())
+	authors, err := h.lib.Authors(c.Request().Context(), c.QueryParam("q"))
 	if err != nil {
 		return err
 	}

@@ -46,9 +46,15 @@ LEFT JOIN book_authors ba ON ba.book_id = b.id
 LEFT JOIN authors a ON a.id = ba.author_id
 `
 
-// Books returns all books with their authors ordered by title.
-func (l *Library) Books(ctx context.Context) ([]Book, error) {
-	rows, _ := l.db.Query(ctx, selectBooks+`GROUP BY b.id ORDER BY b.title, b.id`)
+// Books returns books whose title contains query (case-insensitive) ordered by title.
+// An empty query matches all books.
+func (l *Library) Books(ctx context.Context, query string) ([]Book, error) {
+	rows, _ := l.db.Query(ctx, selectBooks+`
+		WHERE position(lower($1) IN lower(b.title)) > 0
+		GROUP BY b.id
+		ORDER BY b.title, b.id`,
+		query,
+	)
 	return pgx.CollectRows(rows, pgx.RowToStructByName[Book])
 }
 

@@ -26,14 +26,14 @@ go run ./cmd/api
 
 ## API
 
-| Method | Path           | Body                                       |
+| Method | Path           | Body / query                               |
 | ------ | -------------- | ------------------------------------------ |
-| GET    | `/books`       |                                            |
+| GET    | `/books?q=`    | `q` searches titles (optional)             |
 | POST   | `/books`       | `{"title": "", "year": 0, "authorIds": []}` |
 | GET    | `/books/:id`   |                                            |
 | PUT    | `/books/:id`   | same as POST                               |
 | DELETE | `/books/:id`   |                                            |
-| GET    | `/authors`     |                                            |
+| GET    | `/authors?q=`  | `q` searches names (optional)              |
 | POST   | `/authors`     | `{"name": ""}`                             |
 | GET    | `/authors/:id` |                                            |
 | PUT    | `/authors/:id` | same as POST                               |
