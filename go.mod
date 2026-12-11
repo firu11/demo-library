@@ -4,6 +4,7 @@ go 1.27.5
 
 require (
 	github.com/jackc/pgx/v5 v5.13.0
+	github.com/jmoiron/sqlx v1.4.0
 	github.com/kelseyhightower/envconfig v1.4.0
 	github.com/labstack/echo/v5 v5.4.7
 	github.com/lmittmann/tint v1.2.1

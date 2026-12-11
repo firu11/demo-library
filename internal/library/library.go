@@ -3,10 +3,11 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	_ "embed"
 	"errors"
 
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jmoiron/sqlx"
 )
 
 var (
@@ -18,15 +19,35 @@ var (
 var schema string
 
 type Library struct {
-	db *pgxpool.Pool
+	db *sqlx.DB
 }
 
-func New(db *pgxpool.Pool) *Library {
+func New(db *sqlx.DB) *Library {
 	return &Library{db: db}
 }
 
 // Migrate creates the database schema if it does not exist yet.
 func (l *Library) Migrate(ctx context.Context) error {
-	_, err := l.db.Exec(ctx, schema)
+	_, err := l.db.ExecContext(ctx, schema)
 	return err
+}
+
+// notFound translates a missing row into ErrNotFound.
+func notFound(err error) error {
+	if errors.Is(err, sql.ErrNoRows) {
+		return ErrNotFound
+	}
+	return err
+}
+
+// affected returns ErrNotFound when the statement changed no rows.
+func affected(res sql.Result) error {
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }

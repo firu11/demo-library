@@ -2,11 +2,8 @@ package library
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"strings"
-
-	"github.com/jackc/pgx/v5"
 )
 
 type Author struct {
@@ -28,19 +25,20 @@ func (in AuthorInput) validate() error {
 // Authors returns authors whose name contains query (case-insensitive) ordered by name.
 // An empty query matches all authors.
 func (l *Library) Authors(ctx context.Context, query string) ([]Author, error) {
-	rows, _ := l.db.Query(ctx, `
+	authors := []Author{}
+	err := l.db.SelectContext(ctx, &authors, `
 		SELECT id, name FROM authors
 		WHERE position(lower($1) IN lower(name)) > 0
 		ORDER BY name, id`,
 		query,
 	)
-	return pgx.CollectRows(rows, pgx.RowToStructByName[Author])
+	return authors, err
 }
 
 // Author returns the author with the given ID.
 func (l *Library) Author(ctx context.Context, id int64) (Author, error) {
-	rows, _ := l.db.Query(ctx, `SELECT id, name FROM authors WHERE id = $1`, id)
-	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	var author Author
+	err := l.db.GetContext(ctx, &author, `SELECT id, name FROM authors WHERE id = $1`, id)
 	return author, notFound(err)
 }
 
@@ -50,8 +48,11 @@ func (l *Library) CreateAuthor(ctx context.Context, in AuthorInput) (Author, err
 		return Author{}, err
 	}
 
-	rows, _ := l.db.Query(ctx, `INSERT INTO authors (name) VALUES ($1) RETURNING id, name`, strings.TrimSpace(in.Name))
-	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	var author Author
+	err := l.db.GetContext(ctx, &author, `INSERT INTO authors (name) VALUES ($1) RETURNING id, name`,
+		strings.TrimSpace(in.Name),
+	)
+	return author, err
 }
 
 // UpdateAuthor replaces the author with the given ID.
@@ -60,26 +61,18 @@ func (l *Library) UpdateAuthor(ctx context.Context, id int64, in AuthorInput) (A
 		return Author{}, err
 	}
 
-	rows, _ := l.db.Query(ctx, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`, id, strings.TrimSpace(in.Name))
-	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	var author Author
+	err := l.db.GetContext(ctx, &author, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`,
+		id, strings.TrimSpace(in.Name),
+	)
 	return author, notFound(err)
 }
 
 // DeleteAuthor removes the author and their links to books.
 func (l *Library) DeleteAuthor(ctx context.Context, id int64) error {
-	tag, err := l.db.Exec(ctx, `DELETE FROM authors WHERE id = $1`, id)
+	res, err := l.db.ExecContext(ctx, `DELETE FROM authors WHERE id = $1`, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
-}
-
-func notFound(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
+	return affected(res)
 }

@@ -10,7 +10,10 @@ import (
 
 	"github.com/firu11/demo-library/internal/config"
 	"github.com/firu11/demo-library/internal/library"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/firu11/knihovna/internal/config"
+	"github.com/firu11/knihovna/internal/library"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jmoiron/sqlx"
 )
 
 func main() {
@@ -30,7 +33,7 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	db, err := sqlx.ConnectContext(ctx, "pgx", cfg.DatabaseURL)
 	if err != nil {
 		panic(err)
 	}

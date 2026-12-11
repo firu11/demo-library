@@ -10,7 +10,11 @@ import (
 	"github.com/firu11/demo-library/internal/config"
 	"github.com/firu11/demo-library/internal/library"
 	"github.com/firu11/demo-library/internal/rest"
-	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/firu11/knihovna/internal/config"
+	"github.com/firu11/knihovna/internal/library"
+	"github.com/firu11/knihovna/internal/rest"
+	_ "github.com/jackc/pgx/v5/stdlib"
+	"github.com/jmoiron/sqlx"
 	"github.com/labstack/echo/v5"
 )
 
@@ -26,15 +30,12 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
-	db, err := pgxpool.New(ctx, cfg.DatabaseURL)
+	db, err := sqlx.ConnectContext(ctx, "pgx", cfg.DatabaseURL)
 	if err != nil {
 		panic(err)
 	}
 	defer db.Close()
-
-	if err := db.Ping(ctx); err != nil {
-		panic(err)
-	}
+	db.SetMaxOpenConns(10)
 
 	// on a signal, Start stops accepting connections and returns once in-flight requests finish
 	server := echo.StartConfig{

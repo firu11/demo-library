@@ -6,8 +6,8 @@ import (
 	"fmt"
 	"strings"
 
-	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
+	"github.com/jmoiron/sqlx"
 )
 
 type Book struct {
@@ -33,36 +33,75 @@ func (in BookInput) validate() error {
 	return nil
 }
 
-// selectBooks loads books with their authors aggregated into a JSON array.
-const selectBooks = `
-SELECT b.id, b.title, b.year,
-       COALESCE(
-           json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY a.name, a.id)
-               FILTER (WHERE a.id IS NOT NULL),
-           '[]'
-       ) AS authors
-FROM books b
-LEFT JOIN book_authors ba ON ba.book_id = b.id
-LEFT JOIN authors a ON a.id = ba.author_id
-`
-
 // Books returns books whose title contains query (case-insensitive) ordered by title.
 // An empty query matches all books.
 func (l *Library) Books(ctx context.Context, query string) ([]Book, error) {
-	rows, _ := l.db.Query(ctx, selectBooks+`
-		WHERE position(lower($1) IN lower(b.title)) > 0
-		GROUP BY b.id
-		ORDER BY b.title, b.id`,
+	books := []Book{}
+	err := l.db.SelectContext(ctx, &books, `
+		SELECT id, title, year FROM books
+		WHERE position(lower($1) IN lower(title)) > 0
+		ORDER BY title, id`,
 		query,
 	)
-	return pgx.CollectRows(rows, pgx.RowToStructByName[Book])
+	if err != nil {
+		return nil, err
+	}
+
+	if err := l.loadAuthors(ctx, books); err != nil {
+		return nil, err
+	}
+
+	return books, nil
 }
 
 // Book returns the book with the given ID including its authors.
 func (l *Library) Book(ctx context.Context, id int64) (Book, error) {
-	rows, _ := l.db.Query(ctx, selectBooks+`WHERE b.id = $1 GROUP BY b.id`, id)
-	book, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Book])
-	return book, notFound(err)
+	var book Book
+	err := l.db.GetContext(ctx, &book, `SELECT id, title, year FROM books WHERE id = $1`, id)
+	if err != nil {
+		return Book{}, notFound(err)
+	}
+
+	books := []Book{book}
+	if err := l.loadAuthors(ctx, books); err != nil {
+		return Book{}, err
+	}
+
+	return books[0], nil
+}
+
+// loadAuthors fills in the authors of each book with a single query.
+func (l *Library) loadAuthors(ctx context.Context, books []Book) error {
+	ids := make([]int64, len(books))
+	byID := make(map[int64]*Book, len(books))
+	for i := range books {
+		books[i].Authors = []Author{}
+		ids[i] = books[i].ID
+		byID[books[i].ID] = &books[i]
+	}
+
+	var links []struct {
+		BookID int64 `db:"book_id"`
+		Author
+	}
+	err := l.db.SelectContext(ctx, &links, `
+		SELECT ba.book_id, a.id, a.name
+		FROM book_authors ba
+		JOIN authors a ON a.id = ba.author_id
+		WHERE ba.book_id = ANY($1)
+		ORDER BY a.name, a.id`,
+		ids,
+	)
+	if err != nil {
+		return err
+	}
+
+	for _, link := range links {
+		book := byID[link.BookID]
+		book.Authors = append(book.Authors, link.Author)
+	}
+
+	return nil
 }
 
 // CreateBook stores a new book and links it to the given authors.
@@ -71,18 +110,25 @@ func (l *Library) CreateBook(ctx context.Context, in BookInput) (Book, error) {
 		return Book{}, err
 	}
 
-	var id int64
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO books (title, year) VALUES ($1, $2) RETURNING id`,
-			strings.TrimSpace(in.Title), in.Year,
-		).Scan(&id)
-		if err != nil {
-			return err
-		}
-
-		return linkAuthors(ctx, tx, id, in.AuthorIDs)
-	})
+	tx, err := l.db.BeginTxx(ctx, nil)
 	if err != nil {
+		return Book{}, err
+	}
+	defer tx.Rollback()
+
+	var id int64
+	err = tx.GetContext(ctx, &id, `INSERT INTO books (title, year) VALUES ($1, $2) RETURNING id`,
+		strings.TrimSpace(in.Title), in.Year,
+	)
+	if err != nil {
+		return Book{}, err
+	}
+
+	if err := linkAuthors(ctx, tx, id, in.AuthorIDs); err != nil {
+		return Book{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
 		return Book{}, err
 	}
 
@@ -95,24 +141,31 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 		return Book{}, err
 	}
 
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE books SET title = $2, year = $3 WHERE id = $1`,
-			id, strings.TrimSpace(in.Title), in.Year,
-		)
-		if err != nil {
-			return err
-		}
-		if tag.RowsAffected() == 0 {
-			return ErrNotFound
-		}
-
-		if _, err := tx.Exec(ctx, `DELETE FROM book_authors WHERE book_id = $1`, id); err != nil {
-			return err
-		}
-
-		return linkAuthors(ctx, tx, id, in.AuthorIDs)
-	})
+	tx, err := l.db.BeginTxx(ctx, nil)
 	if err != nil {
+		return Book{}, err
+	}
+	defer tx.Rollback()
+
+	res, err := tx.ExecContext(ctx, `UPDATE books SET title = $2, year = $3 WHERE id = $1`,
+		id, strings.TrimSpace(in.Title), in.Year,
+	)
+	if err != nil {
+		return Book{}, err
+	}
+	if err := affected(res); err != nil {
+		return Book{}, err
+	}
+
+	if _, err := tx.ExecContext(ctx, `DELETE FROM book_authors WHERE book_id = $1`, id); err != nil {
+		return Book{}, err
+	}
+
+	if err := linkAuthors(ctx, tx, id, in.AuthorIDs); err != nil {
+		return Book{}, err
+	}
+
+	if err := tx.Commit(); err != nil {
 		return Book{}, err
 	}
 
@@ -121,18 +174,15 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 
 // DeleteBook removes the book and its links to authors.
 func (l *Library) DeleteBook(ctx context.Context, id int64) error {
-	tag, err := l.db.Exec(ctx, `DELETE FROM books WHERE id = $1`, id)
+	res, err := l.db.ExecContext(ctx, `DELETE FROM books WHERE id = $1`, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
-		return ErrNotFound
-	}
-	return nil
+	return affected(res)
 }
 
-func linkAuthors(ctx context.Context, tx pgx.Tx, bookID int64, authorIDs []int64) error {
-	_, err := tx.Exec(ctx, `
+func linkAuthors(ctx context.Context, tx *sqlx.Tx, bookID int64, authorIDs []int64) error {
+	_, err := tx.ExecContext(ctx, `
 		INSERT INTO book_authors (book_id, author_id)
 		SELECT $1::bigint, unnest($2::bigint[])
 		ON CONFLICT DO NOTHING`,
