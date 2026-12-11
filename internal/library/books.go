@@ -62,7 +62,10 @@ func (l *Library) Books(ctx context.Context, query string) ([]Book, error) {
 func (l *Library) Book(ctx context.Context, id int64) (Book, error) {
 	rows, _ := l.db.Query(ctx, selectBooks+`WHERE b.id = $1 GROUP BY b.id`, id)
 	book, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Book])
-	return book, notFound(err)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Book{}, fmt.Errorf("book %d: %w", id, ErrNotFound)
+	}
+	return book, err
 }
 
 // CreateBook stores a new book and links it to the given authors.
@@ -103,7 +106,7 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 			return err
 		}
 		if tag.RowsAffected() == 0 {
-			return ErrNotFound
+			return fmt.Errorf("book %d: %w", id, ErrNotFound)
 		}
 
 		if _, err := tx.Exec(ctx, `DELETE FROM book_authors WHERE book_id = $1`, id); err != nil {
@@ -126,7 +129,7 @@ func (l *Library) DeleteBook(ctx context.Context, id int64) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return fmt.Errorf("book %d: %w", id, ErrNotFound)
 	}
 	return nil
 }

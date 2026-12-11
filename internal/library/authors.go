@@ -41,7 +41,10 @@ func (l *Library) Authors(ctx context.Context, query string) ([]Author, error) {
 func (l *Library) Author(ctx context.Context, id int64) (Author, error) {
 	rows, _ := l.db.Query(ctx, `SELECT id, name FROM authors WHERE id = $1`, id)
 	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
-	return author, notFound(err)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
+	}
+	return author, err
 }
 
 // CreateAuthor stores a new author.
@@ -62,7 +65,10 @@ func (l *Library) UpdateAuthor(ctx context.Context, id int64, in AuthorInput) (A
 
 	rows, _ := l.db.Query(ctx, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`, id, strings.TrimSpace(in.Name))
 	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
-	return author, notFound(err)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
+	}
+	return author, err
 }
 
 // DeleteAuthor removes the author and their links to books.
@@ -72,14 +78,7 @@ func (l *Library) DeleteAuthor(ctx context.Context, id int64) error {
 		return err
 	}
 	if tag.RowsAffected() == 0 {
-		return ErrNotFound
+		return fmt.Errorf("author %d: %w", id, ErrNotFound)
 	}
 	return nil
-}
-
-func notFound(err error) error {
-	if errors.Is(err, pgx.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
 }
