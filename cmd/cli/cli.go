@@ -51,8 +51,17 @@ func main() {
 	slog.Info("command finished", "command", command)
 }
 
-// seed inserts a few sample authors and books.
+// seed inserts a few sample authors and books unless the library already has authors.
 func seed(ctx context.Context, lib *library.Library) error {
+	authors, err := lib.Authors(ctx, "")
+	if err != nil {
+		return err
+	}
+	if len(authors) > 0 {
+		slog.Info("library is not empty, skipping seed")
+		return nil
+	}
+
 	karel, err := lib.CreateAuthor(ctx, library.AuthorInput{Name: "Karel Čapek"})
 	if err != nil {
 		return err

@@ -5,8 +5,9 @@ A REST API for managing books and authors (many-to-many), built with Go, Echo v5
 ## Run
 
 ```sh
-docker compose up --build          # db, schema migration, API on :8080
-docker compose run --rm migrate cli seed  # optional sample data
+docker compose --profile seed up --build     # db, migration, sample data, API on :8080
+docker compose --profile migrate up --build  # db, migration, API
+docker compose up --build                    # db, API (schema must already exist)
 ```
 
 Without Docker:
