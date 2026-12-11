@@ -10,8 +10,6 @@ import (
 
 	"github.com/firu11/demo-library/internal/config"
 	"github.com/firu11/demo-library/internal/library"
-	"github.com/firu11/knihovna/internal/config"
-	"github.com/firu11/knihovna/internal/library"
 	_ "github.com/jackc/pgx/v5/stdlib"
 	"github.com/jmoiron/sqlx"
 )

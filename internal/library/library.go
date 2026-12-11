@@ -3,7 +3,6 @@ package library
 
 import (
 	"context"
-	"database/sql"
 	_ "embed"
 	"errors"
 
@@ -30,24 +29,4 @@ func New(db *sqlx.DB) *Library {
 func (l *Library) Migrate(ctx context.Context) error {
 	_, err := l.db.ExecContext(ctx, schema)
 	return err
-}
-
-// notFound translates a missing row into ErrNotFound.
-func notFound(err error) error {
-	if errors.Is(err, sql.ErrNoRows) {
-		return ErrNotFound
-	}
-	return err
-}
-
-// affected returns ErrNotFound when the statement changed no rows.
-func affected(res sql.Result) error {
-	n, err := res.RowsAffected()
-	if err != nil {
-		return err
-	}
-	if n == 0 {
-		return ErrNotFound
-	}
-	return nil
 }

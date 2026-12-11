@@ -2,6 +2,8 @@ package library
 
 import (
 	"context"
+	"database/sql"
+	"errors"
 	"fmt"
 	"strings"
 )
@@ -39,7 +41,10 @@ func (l *Library) Authors(ctx context.Context, query string) ([]Author, error) {
 func (l *Library) Author(ctx context.Context, id int64) (Author, error) {
 	var author Author
 	err := l.db.GetContext(ctx, &author, `SELECT id, name FROM authors WHERE id = $1`, id)
-	return author, notFound(err)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
+	}
+	return author, err
 }
 
 // CreateAuthor stores a new author.
@@ -65,7 +70,10 @@ func (l *Library) UpdateAuthor(ctx context.Context, id int64, in AuthorInput) (A
 	err := l.db.GetContext(ctx, &author, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`,
 		id, strings.TrimSpace(in.Name),
 	)
-	return author, notFound(err)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
+	}
+	return author, err
 }
 
 // DeleteAuthor removes the author and their links to books.
@@ -74,5 +82,13 @@ func (l *Library) DeleteAuthor(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	return affected(res)
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("author %d: %w", id, ErrNotFound)
+	}
+	return nil
 }

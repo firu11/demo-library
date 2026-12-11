@@ -2,6 +2,7 @@ package library
 
 import (
 	"context"
+	"database/sql"
 	"errors"
 	"fmt"
 	"strings"
@@ -58,8 +59,11 @@ func (l *Library) Books(ctx context.Context, query string) ([]Book, error) {
 func (l *Library) Book(ctx context.Context, id int64) (Book, error) {
 	var book Book
 	err := l.db.GetContext(ctx, &book, `SELECT id, title, year FROM books WHERE id = $1`, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Book{}, fmt.Errorf("book %d: %w", id, ErrNotFound)
+	}
 	if err != nil {
-		return Book{}, notFound(err)
+		return Book{}, err
 	}
 
 	books := []Book{book}
@@ -153,8 +157,13 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 	if err != nil {
 		return Book{}, err
 	}
-	if err := affected(res); err != nil {
+
+	n, err := res.RowsAffected()
+	if err != nil {
 		return Book{}, err
+	}
+	if n == 0 {
+		return Book{}, fmt.Errorf("book %d: %w", id, ErrNotFound)
 	}
 
 	if _, err := tx.ExecContext(ctx, `DELETE FROM book_authors WHERE book_id = $1`, id); err != nil {
@@ -178,7 +187,15 @@ func (l *Library) DeleteBook(ctx context.Context, id int64) error {
 	if err != nil {
 		return err
 	}
-	return affected(res)
+
+	n, err := res.RowsAffected()
+	if err != nil {
+		return err
+	}
+	if n == 0 {
+		return fmt.Errorf("book %d: %w", id, ErrNotFound)
+	}
+	return nil
 }
 
 func linkAuthors(ctx context.Context, tx *sqlx.Tx, bookID int64, authorIDs []int64) error {
