@@ -6,9 +6,9 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/firu11/knihovna/internal/config"
-	"github.com/firu11/knihovna/internal/library"
-	"github.com/firu11/knihovna/internal/rest/middleware"
+	"github.com/firu11/demo-library/internal/config"
+	"github.com/firu11/demo-library/internal/library"
+	"github.com/firu11/demo-library/internal/rest/middleware"
 	"github.com/labstack/echo/v5"
 	echomiddleware "github.com/labstack/echo/v5/middleware"
 )

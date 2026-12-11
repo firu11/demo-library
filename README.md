@@ -1,4 +1,4 @@
-# Knihovna
+# Demo Library
 
 A REST API for managing books and authors (many-to-many), built with Go, Echo v5 and PostgreSQL.
 

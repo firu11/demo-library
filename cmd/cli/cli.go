@@ -8,8 +8,8 @@ import (
 	"os/signal"
 	"syscall"
 
-	"github.com/firu11/knihovna/internal/config"
-	"github.com/firu11/knihovna/internal/library"
+	"github.com/firu11/demo-library/internal/config"
+	"github.com/firu11/demo-library/internal/library"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 

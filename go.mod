@@ -1,4 +1,4 @@
-module github.com/firu11/knihovna
+module github.com/firu11/demo-library
 
 go 1.27.5
 
