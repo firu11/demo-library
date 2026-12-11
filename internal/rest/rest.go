@@ -6,9 +6,11 @@ import (
 	"log/slog"
 	"net/http"
 
+	"github.com/firu11/knihovna/internal/config"
 	"github.com/firu11/knihovna/internal/library"
+	"github.com/firu11/knihovna/internal/rest/middleware"
 	"github.com/labstack/echo/v5"
-	"github.com/labstack/echo/v5/middleware"
+	echomiddleware "github.com/labstack/echo/v5/middleware"
 )
 
 type handler struct {
@@ -16,19 +18,20 @@ type handler struct {
 }
 
 // New builds the Echo router with all routes and middleware.
-func New(lib *library.Library, logger *slog.Logger) *echo.Echo {
+func New(lib *library.Library, cfg config.Config, logger *slog.Logger) *echo.Echo {
 	e := echo.NewWithConfig(echo.Config{
 		Logger:           logger,
 		HTTPErrorHandler: errorHandler(echo.DefaultHTTPErrorHandler(false)),
 	})
 
 	e.Pre(
-		middleware.RequestID(),
+		echomiddleware.RequestID(),
 		middleware.RequestLogger(),
 	)
 	e.Use(
-		middleware.Recover(),
-		middleware.BodyLimit(1<<20),
+		echomiddleware.Recover(),
+		middleware.CORS(cfg.CORSOrigins),
+		echomiddleware.BodyLimit(1<<20),
 	)
 
 	h := handler{lib: lib}

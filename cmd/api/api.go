@@ -41,7 +41,7 @@ func main() {
 		Address:    cfg.Address,
 		HideBanner: true,
 	}
-	if err := server.Start(ctx, rest.New(library.New(db), logger)); err != nil {
+	if err := server.Start(ctx, rest.New(library.New(db), cfg, logger)); err != nil {
 		panic(err)
 	}
 }

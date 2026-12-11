@@ -22,6 +22,7 @@ go run ./cmd/api
 | `DATABASE_URL` |         | PostgreSQL connection (required)  |
 | `HTTP_ADDR`    | `:8080` | HTTP listen address               |
 | `PRODUCTION`   | `false` | JSON logs instead of colored text |
+| `CORS_ORIGINS` | `*`     | Comma-separated allowed origins   |
 
 ## API
 
