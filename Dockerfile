@@ -3,8 +3,9 @@ WORKDIR /src
 COPY go.mod go.sum ./
 RUN go mod download
 COPY . .
-RUN CGO_ENABLED=0 go build -o /out/ ./cmd/...
+RUN CGO_ENABLED=0 go build -trimpath -ldflags="-s -w" -o /out/ ./cmd/...
 
-FROM gcr.io/distroless/static-debian12
+FROM alpine:3.25
 COPY --from=build /out/ /usr/local/bin/
+USER nobody
 CMD ["api"]
