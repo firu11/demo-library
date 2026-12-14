@@ -14,7 +14,7 @@ Without Docker:
 
 ```sh
 export DATABASE_URL=postgres://user:pass@localhost:5432/knihovna
-go run ./cmd/cli migrate
+goose -dir sql/migrations postgres "$DATABASE_URL" up
 go run ./cmd/api
 ```
 
@@ -29,17 +29,33 @@ go run ./cmd/api
 
 ```
 sqlc.yaml         sqlc config
-sql/migrations/   goose migrations (001_name.sql, 002_name.sql, ...), embedded into the CLI
+sql/migrations/   goose migrations (001_name.sql, 002_name.sql, ...)
 sql/queries/      SQL queries for sqlc
 internal/db/      generated code, do not edit
 ```
 
-`go run ./cmd/cli migrate` applies pending migrations. Name new migrations by hand with a
+Compose runs them with the `migrate` stage of the Dockerfile; locally use the
+[goose CLI](https://github.com/pressly/goose) (`goose status`, `goose down`, ...). Name new migrations by hand with a
 3-digit version (e.g. `002_add_isbn.sql`) using `-- +goose Up` / `-- +goose Down` sections.
 After changing migrations or queries, regenerate the Go code:
 
 ```sh
 go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+```
+
+## CLI
+
+`cmd/cli` exposes the whole library from the terminal (needs `DATABASE_URL`). Add `--json` for JSON output,
+`--help` on any command for details.
+
+```sh
+go run ./cmd/cli seed                                     # sample data into an empty library
+go run ./cmd/cli authors list [query]                     # also: get, create, update, delete
+go run ./cmd/cli authors create Karel Čapek
+go run ./cmd/cli books list mloky --json
+go run ./cmd/cli books create R.U.R. --year 1920 --author 1,2
+go run ./cmd/cli books update 1 R.U.R. --year 1920 --author 1
+go run ./cmd/cli books delete 1
 ```
 
 ## API

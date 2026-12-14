@@ -5,6 +5,8 @@ services:
       POSTGRES_USER: knihovna
       POSTGRES_PASSWORD: knihovna
       POSTGRES_DB: knihovna
+    ports:
+      - "5432:5432"
     volumes:
       - db:/var/lib/postgresql
     healthcheck:
@@ -13,11 +15,12 @@ services:
       retries: 15
 
   migrate:
-    build: .
+    build:
+      context: .
+      target: migrate
     profiles: [migrate, seed]
-    command: ["cli", "migrate"]
-    environment: &env
-      DATABASE_URL: postgres://knihovna:knihovna@db:5432/knihovna?sslmode=disable
+    environment:
+      GOOSE_DBSTRING: &db-url postgres://knihovna:knihovna@db:5432/knihovna?sslmode=disable
     depends_on:
       db:
         condition: service_healthy
@@ -26,7 +29,8 @@ services:
     build: .
     profiles: [seed]
     command: ["cli", "seed"]
-    environment: *env
+    environment: &env
+      DATABASE_URL: *db-url
     depends_on:
       migrate:
         condition: service_completed_successfully
