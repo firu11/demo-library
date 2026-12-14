@@ -25,6 +25,23 @@ go run ./cmd/api
 | `PRODUCTION`   | `false` | JSON logs instead of colored text |
 | `CORS_ORIGINS` | `*`     | Comma-separated allowed origins   |
 
+## Database
+
+```
+sqlc.yaml         sqlc config
+sql/migrations/   goose migrations (001_name.sql, 002_name.sql, ...), embedded into the CLI
+sql/queries/      SQL queries for sqlc
+internal/db/      generated code, do not edit
+```
+
+`go run ./cmd/cli migrate` applies pending migrations. Name new migrations by hand with a
+3-digit version (e.g. `002_add_isbn.sql`) using `-- +goose Up` / `-- +goose Down` sections.
+After changing migrations or queries, regenerate the Go code:
+
+```sh
+go run github.com/sqlc-dev/sqlc/cmd/sqlc@v1.31.1 generate
+```
+
 ## API
 
 | Method | Path           | Body / query                               |

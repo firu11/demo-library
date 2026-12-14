@@ -10,7 +10,10 @@ import (
 
 	"github.com/firu11/demo-library/internal/config"
 	"github.com/firu11/demo-library/internal/library"
+	"github.com/firu11/demo-library/sql/migrations"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jackc/pgx/v5/stdlib"
+	"github.com/pressly/goose/v3"
 )
 
 func main() {
@@ -36,19 +39,34 @@ func main() {
 	}
 	defer db.Close()
 
-	lib := library.New(db)
-
 	switch command {
 	case "migrate":
-		err = lib.Migrate(ctx)
+		err = migrate(ctx, db)
 	case "seed":
-		err = seed(ctx, lib)
+		err = seed(ctx, library.New(db))
 	}
 	if err != nil {
 		panic(err)
 	}
 
 	slog.Info("command finished", "command", command)
+}
+
+// migrate applies all pending goose migrations.
+func migrate(ctx context.Context, db *pgxpool.Pool) error {
+	sqlDB := stdlib.OpenDBFromPool(db)
+	defer sqlDB.Close()
+
+	provider, err := goose.NewProvider(goose.DialectPostgres, sqlDB, migrations.FS)
+	if err != nil {
+		return err
+	}
+
+	results, err := provider.Up(ctx)
+	for _, r := range results {
+		slog.Info("migration applied", "version", r.Source.Version, "file", r.Source.Path, "duration", r.Duration)
+	}
+	return err
 }
 
 // seed inserts a few sample authors and books unless the library already has authors.

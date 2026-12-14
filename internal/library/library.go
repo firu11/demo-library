@@ -2,10 +2,9 @@
 package library
 
 import (
-	"context"
-	_ "embed"
 	"errors"
 
+	"github.com/firu11/demo-library/internal/db"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -14,19 +13,11 @@ var (
 	ErrInvalid  = errors.New("invalid input")
 )
 
-//go:embed schema.sql
-var schema string
-
 type Library struct {
-	db *pgxpool.Pool
+	pool *pgxpool.Pool
+	q    *db.Queries
 }
 
-func New(db *pgxpool.Pool) *Library {
-	return &Library{db: db}
-}
-
-// Migrate creates the database schema if it does not exist yet.
-func (l *Library) Migrate(ctx context.Context) error {
-	_, err := l.db.Exec(ctx, schema)
-	return err
+func New(pool *pgxpool.Pool) *Library {
+	return &Library{pool: pool, q: db.New(pool)}
 }

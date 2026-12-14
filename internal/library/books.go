@@ -2,10 +2,12 @@ package library
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"strings"
 
+	"github.com/firu11/demo-library/internal/db"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 )
@@ -33,39 +35,34 @@ func (in BookInput) validate() error {
 	return nil
 }
 
-// selectBooks loads books with their authors aggregated into a JSON array.
-const selectBooks = `
-SELECT b.id, b.title, b.year,
-       COALESCE(
-           json_agg(json_build_object('id', a.id, 'name', a.name) ORDER BY a.name, a.id)
-               FILTER (WHERE a.id IS NOT NULL),
-           '[]'
-       ) AS authors
-FROM books b
-LEFT JOIN book_authors ba ON ba.book_id = b.id
-LEFT JOIN authors a ON a.id = ba.author_id
-`
-
 // Books returns books whose title contains query (case-insensitive) ordered by title.
 // An empty query matches all books.
 func (l *Library) Books(ctx context.Context, query string) ([]Book, error) {
-	rows, _ := l.db.Query(ctx, selectBooks+`
-		WHERE position(lower($1) IN lower(b.title)) > 0
-		GROUP BY b.id
-		ORDER BY b.title, b.id`,
-		query,
-	)
-	return pgx.CollectRows(rows, pgx.RowToStructByName[Book])
+	rows, err := l.q.ListBooks(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	books := make([]Book, len(rows))
+	for i, row := range rows {
+		if books[i], err = newBook(db.GetBookRow(row)); err != nil {
+			return nil, err
+		}
+	}
+	return books, nil
 }
 
 // Book returns the book with the given ID including its authors.
 func (l *Library) Book(ctx context.Context, id int64) (Book, error) {
-	rows, _ := l.db.Query(ctx, selectBooks+`WHERE b.id = $1 GROUP BY b.id`, id)
-	book, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Book])
+	row, err := l.q.GetBook(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Book{}, fmt.Errorf("book %d: %w", id, ErrNotFound)
 	}
-	return book, err
+	if err != nil {
+		return Book{}, err
+	}
+
+	return newBook(row)
 }
 
 // CreateBook stores a new book and links it to the given authors.
@@ -75,15 +72,16 @@ func (l *Library) CreateBook(ctx context.Context, in BookInput) (Book, error) {
 	}
 
 	var id int64
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
-		err := tx.QueryRow(ctx, `INSERT INTO books (title, year) VALUES ($1, $2) RETURNING id`,
-			strings.TrimSpace(in.Title), in.Year,
-		).Scan(&id)
+	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
+		q := l.q.WithTx(tx)
+
+		var err error
+		id, err = q.CreateBook(ctx, db.CreateBookParams{Title: strings.TrimSpace(in.Title), Year: int32(in.Year)})
 		if err != nil {
 			return err
 		}
 
-		return linkAuthors(ctx, tx, id, in.AuthorIDs)
+		return linkAuthors(ctx, q, id, in.AuthorIDs)
 	})
 	if err != nil {
 		return Book{}, err
@@ -98,22 +96,22 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 		return Book{}, err
 	}
 
-	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
-		tag, err := tx.Exec(ctx, `UPDATE books SET title = $2, year = $3 WHERE id = $1`,
-			id, strings.TrimSpace(in.Title), in.Year,
-		)
+	err := pgx.BeginFunc(ctx, l.pool, func(tx pgx.Tx) error {
+		q := l.q.WithTx(tx)
+
+		n, err := q.UpdateBook(ctx, db.UpdateBookParams{ID: id, Title: strings.TrimSpace(in.Title), Year: int32(in.Year)})
 		if err != nil {
 			return err
 		}
-		if tag.RowsAffected() == 0 {
+		if n == 0 {
 			return fmt.Errorf("book %d: %w", id, ErrNotFound)
 		}
 
-		if _, err := tx.Exec(ctx, `DELETE FROM book_authors WHERE book_id = $1`, id); err != nil {
+		if err := q.UnlinkBookAuthors(ctx, id); err != nil {
 			return err
 		}
 
-		return linkAuthors(ctx, tx, id, in.AuthorIDs)
+		return linkAuthors(ctx, q, id, in.AuthorIDs)
 	})
 	if err != nil {
 		return Book{}, err
@@ -124,23 +122,24 @@ func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book,
 
 // DeleteBook removes the book and its links to authors.
 func (l *Library) DeleteBook(ctx context.Context, id int64) error {
-	tag, err := l.db.Exec(ctx, `DELETE FROM books WHERE id = $1`, id)
+	n, err := l.q.DeleteBook(ctx, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return fmt.Errorf("book %d: %w", id, ErrNotFound)
 	}
 	return nil
 }
 
-func linkAuthors(ctx context.Context, tx pgx.Tx, bookID int64, authorIDs []int64) error {
-	_, err := tx.Exec(ctx, `
-		INSERT INTO book_authors (book_id, author_id)
-		SELECT $1::bigint, unnest($2::bigint[])
-		ON CONFLICT DO NOTHING`,
-		bookID, authorIDs,
-	)
+func newBook(row db.GetBookRow) (Book, error) {
+	book := Book{ID: row.ID, Title: row.Title, Year: int(row.Year)}
+	err := json.Unmarshal(row.Authors, &book.Authors)
+	return book, err
+}
+
+func linkAuthors(ctx context.Context, q *db.Queries, bookID int64, authorIDs []int64) error {
+	err := q.LinkBookAuthors(ctx, db.LinkBookAuthorsParams{BookID: bookID, AuthorIds: authorIDs})
 
 	// 23503 is foreign_key_violation
 	if pgErr, ok := errors.AsType[*pgconn.PgError](err); ok && pgErr.Code == "23503" {

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"strings"
 
+	"github.com/firu11/demo-library/internal/db"
 	"github.com/jackc/pgx/v5"
 )
 
@@ -28,23 +29,25 @@ func (in AuthorInput) validate() error {
 // Authors returns authors whose name contains query (case-insensitive) ordered by name.
 // An empty query matches all authors.
 func (l *Library) Authors(ctx context.Context, query string) ([]Author, error) {
-	rows, _ := l.db.Query(ctx, `
-		SELECT id, name FROM authors
-		WHERE position(lower($1) IN lower(name)) > 0
-		ORDER BY name, id`,
-		query,
-	)
-	return pgx.CollectRows(rows, pgx.RowToStructByName[Author])
+	rows, err := l.q.ListAuthors(ctx, query)
+	if err != nil {
+		return nil, err
+	}
+
+	authors := make([]Author, len(rows))
+	for i, row := range rows {
+		authors[i] = Author(row)
+	}
+	return authors, nil
 }
 
 // Author returns the author with the given ID.
 func (l *Library) Author(ctx context.Context, id int64) (Author, error) {
-	rows, _ := l.db.Query(ctx, `SELECT id, name FROM authors WHERE id = $1`, id)
-	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	author, err := l.q.GetAuthor(ctx, id)
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
 	}
-	return author, err
+	return Author(author), err
 }
 
 // CreateAuthor stores a new author.
@@ -53,8 +56,8 @@ func (l *Library) CreateAuthor(ctx context.Context, in AuthorInput) (Author, err
 		return Author{}, err
 	}
 
-	rows, _ := l.db.Query(ctx, `INSERT INTO authors (name) VALUES ($1) RETURNING id, name`, strings.TrimSpace(in.Name))
-	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	author, err := l.q.CreateAuthor(ctx, strings.TrimSpace(in.Name))
+	return Author(author), err
 }
 
 // UpdateAuthor replaces the author with the given ID.
@@ -63,21 +66,20 @@ func (l *Library) UpdateAuthor(ctx context.Context, id int64, in AuthorInput) (A
 		return Author{}, err
 	}
 
-	rows, _ := l.db.Query(ctx, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`, id, strings.TrimSpace(in.Name))
-	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
+	author, err := l.q.UpdateAuthor(ctx, db.UpdateAuthorParams{ID: id, Name: strings.TrimSpace(in.Name)})
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
 	}
-	return author, err
+	return Author(author), err
 }
 
 // DeleteAuthor removes the author and their links to books.
 func (l *Library) DeleteAuthor(ctx context.Context, id int64) error {
-	tag, err := l.db.Exec(ctx, `DELETE FROM authors WHERE id = $1`, id)
+	n, err := l.q.DeleteAuthor(ctx, id)
 	if err != nil {
 		return err
 	}
-	if tag.RowsAffected() == 0 {
+	if n == 0 {
 		return fmt.Errorf("author %d: %w", id, ErrNotFound)
 	}
 	return nil
