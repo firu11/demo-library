@@ -18,19 +18,9 @@ type Book struct {
 }
 
 type BookInput struct {
-	Title     string  `json:"title"`
-	Year      int     `json:"year"`
-	AuthorIDs []int64 `json:"authorIds"`
-}
-
-func (in BookInput) validate() error {
-	if strings.TrimSpace(in.Title) == "" {
-		return fmt.Errorf("%w: title is required", ErrInvalid)
-	}
-	if in.Year < 1 {
-		return fmt.Errorf("%w: year must be positive", ErrInvalid)
-	}
-	return nil
+	Title     string  `json:"title" validate:"required"`
+	Year      int     `json:"year" validate:"gt=0"`
+	AuthorIDs []int64 `json:"authorIds" validate:"dive,gt=0"`
 }
 
 // selectBooks loads books with their authors aggregated into a JSON array.
@@ -70,14 +60,15 @@ func (l *Library) Book(ctx context.Context, id int64) (Book, error) {
 
 // CreateBook stores a new book and links it to the given authors.
 func (l *Library) CreateBook(ctx context.Context, in BookInput) (Book, error) {
-	if err := in.validate(); err != nil {
-		return Book{}, err
+	in.Title = strings.TrimSpace(in.Title)
+	if err := l.validate.Struct(in); err != nil {
+		return Book{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	var id int64
 	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
 		err := tx.QueryRow(ctx, `INSERT INTO books (title, year) VALUES ($1, $2) RETURNING id`,
-			strings.TrimSpace(in.Title), in.Year,
+			in.Title, in.Year,
 		).Scan(&id)
 		if err != nil {
 			return err
@@ -94,13 +85,14 @@ func (l *Library) CreateBook(ctx context.Context, in BookInput) (Book, error) {
 
 // UpdateBook replaces the book with the given ID including its authors.
 func (l *Library) UpdateBook(ctx context.Context, id int64, in BookInput) (Book, error) {
-	if err := in.validate(); err != nil {
-		return Book{}, err
+	in.Title = strings.TrimSpace(in.Title)
+	if err := l.validate.Struct(in); err != nil {
+		return Book{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
 	err := pgx.BeginFunc(ctx, l.db, func(tx pgx.Tx) error {
 		tag, err := tx.Exec(ctx, `UPDATE books SET title = $2, year = $3 WHERE id = $1`,
-			id, strings.TrimSpace(in.Title), in.Year,
+			id, in.Title, in.Year,
 		)
 		if err != nil {
 			return err

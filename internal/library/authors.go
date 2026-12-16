@@ -15,14 +15,7 @@ type Author struct {
 }
 
 type AuthorInput struct {
-	Name string `json:"name"`
-}
-
-func (in AuthorInput) validate() error {
-	if strings.TrimSpace(in.Name) == "" {
-		return fmt.Errorf("%w: name is required", ErrInvalid)
-	}
-	return nil
+	Name string `json:"name" validate:"required"`
 }
 
 // Authors returns authors whose name contains query (case-insensitive) ordered by name.
@@ -49,21 +42,23 @@ func (l *Library) Author(ctx context.Context, id int64) (Author, error) {
 
 // CreateAuthor stores a new author.
 func (l *Library) CreateAuthor(ctx context.Context, in AuthorInput) (Author, error) {
-	if err := in.validate(); err != nil {
-		return Author{}, err
+	in.Name = strings.TrimSpace(in.Name)
+	if err := l.validate.Struct(in); err != nil {
+		return Author{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
-	rows, _ := l.db.Query(ctx, `INSERT INTO authors (name) VALUES ($1) RETURNING id, name`, strings.TrimSpace(in.Name))
+	rows, _ := l.db.Query(ctx, `INSERT INTO authors (name) VALUES ($1) RETURNING id, name`, in.Name)
 	return pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
 }
 
 // UpdateAuthor replaces the author with the given ID.
 func (l *Library) UpdateAuthor(ctx context.Context, id int64, in AuthorInput) (Author, error) {
-	if err := in.validate(); err != nil {
-		return Author{}, err
+	in.Name = strings.TrimSpace(in.Name)
+	if err := l.validate.Struct(in); err != nil {
+		return Author{}, fmt.Errorf("%w: %w", ErrInvalid, err)
 	}
 
-	rows, _ := l.db.Query(ctx, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`, id, strings.TrimSpace(in.Name))
+	rows, _ := l.db.Query(ctx, `UPDATE authors SET name = $2 WHERE id = $1 RETURNING id, name`, id, in.Name)
 	author, err := pgx.CollectExactlyOneRow(rows, pgx.RowToStructByName[Author])
 	if errors.Is(err, pgx.ErrNoRows) {
 		return Author{}, fmt.Errorf("author %d: %w", id, ErrNotFound)
